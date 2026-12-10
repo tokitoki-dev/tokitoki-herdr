@@ -34,7 +34,10 @@ dashboard (or, without an account yet, a field for the API key).
 ## How it behaves
 
 - The strip asks the Tokitoki CLI for numbers once a minute, when the focused
-  terminal moves to another folder, and right after a key is saved.
+  terminal moves to another folder, and right after a key is saved. It never
+  waits for a folder's project name: until the name is known (on another
+  machine that takes reads there) the figures show without it, and they are
+  asked again once it comes.
 - Clicking the figures opens the popup just above the strip, its right edge
   on the strip's; it shows the last known numbers at once, then asks again.
 - "Open dashboard" opens the site already signed in (a one-time link from the
@@ -42,11 +45,13 @@ dashboard (or, without an account yet, a field for the API key).
 - Pasting a key and pressing Enter or Save stores it with the CLI; on success
   a toast says so, the popup closes and the strip switches to the account's
   figures (every machine). A refused key turns the explanation line red.
-- Heartbeats: whenever, in the focused local terminal with Herdr in front,
-  focus moves, the folder changes, the foreground program changes or an agent
-  gets a turn, one heartbeat goes out for that folder: `ai coding` when an
-  agent runs there, `coding` otherwise; at most one per folder and category
-  every two minutes.
+- Heartbeats: whenever, in the focused terminal with Herdr in front, focus
+  moves, the folder changes, the foreground program changes or an agent gets
+  a turn, one heartbeat goes out for that folder: `ai coding` when an agent
+  runs there, `coding` otherwise; at most one per folder and category every
+  two minutes. A terminal on another machine counts the same; its heartbeat
+  carries the project already named (`--project`, `--project-folder`, and
+  `--branch` from Herdr or a `.tokitoki`).
 - The first time the popup opens, it puts the strip next to the status line
   (on a copy of the layout when it is one of Herdr's) and says so in a toast.
 - No CLI on the machine: the strip installs it once (from tokitoki.dev, CLI
@@ -56,12 +61,15 @@ dashboard (or, without an account yet, a field for the API key).
 
 - One mod, `mods/tokitoki`: `main.js` (the view: the strip, or the popup when
   `props().overlay` is set), `data.js` (CLI calls), `track.js` (heartbeats),
+  `project.js` (a folder's project, here or on another machine),
   `i18n.js` (words and language detection), `place.js` (putting the strip in the layout), `env.js` (site, CLI folder,
   auto-install), `logo.svg`. Popup opened with `openOverlay({ mod, kind:
   "popup", width, height, at })`.
 - `herdr` functions: `layout`, `layouts`, `run` (`layout.set`, `layout.clone`), `theme`, `settings` (zoom), `props`, `openOverlay`,
   `closeOverlay`, `exec`, `home`, `window` (platform, active), `focused`,
-  `spaces` (machine), `terminals` (foreground pid, turn, status), `shared` /
+  `spaces` (machine), `terminals` (foreground pid, turn, status), `panes`
+  (branch), `readTextFile` (`on`: another machine's files), `updates` (Herdr's
+  version, sent as `--plugin "Herdr/<version> tokitoki-herdr/<version>"`), `shared` /
   `setShared`, `notify`.
 - Programs: the Tokitoki CLI at `~/.tokitoki/bin/tokitoki` (`version`,
   `get key`, `set key`, `stats`, `today`, `project`, `heartbeat`,
@@ -81,7 +89,15 @@ dashboard (or, without an account yet, a field for the API key).
   The dashboard link carries a login token: opened, never stored or logged.
 - The mod has no `Intl` or environment: the language comes from `exec`.
   An `InputState` placeholder cannot change after creation.
-- Terminals on other machines are not tracked, and get no project name.
+- A folder on another machine is not on this disk, so the CLI cannot name
+  its project: `project.js` applies the CLI's rules (tokitoki-cli
+  internal/project) by reading that machine's `.tokitoki`, `.git/HEAD`, `.git`
+  and `commondir` with `readTextFile({ on })`, never by running a command
+  there. One folder level at a time, three reads at most: Herdr allows 16
+  reads and execs at once across every mod. There a directory or a missing
+  file reads as null and an unreachable machine rejects; a rejected lookup is
+  not cached. Not covered: Mercurial and Subversion, and the CLI's rule that a
+  dotfiles repository at home owns only home.
 - Herdr does not dock a new mod into its own read-only layouts (`main`
   included), so copying the folder shows nothing for most people, and
   nothing is tracked until the strip is in the shown layout. `mod.json` says
@@ -104,5 +120,6 @@ dashboard (or, without an account yet, a field for the API key).
   and the strip shows the account's figures.
 - Without the CLI, the strip says it is installing, then shows figures.
 - Working in a local terminal for a few minutes adds `herdr` heartbeats
-  (`--editor herdr`) to the CLI's queue; a remote terminal adds none.
+  (`--editor herdr`) to the CLI's queue; so does a terminal on another
+  machine, with `--project` set to what `tokitoki project` would say there.
 - On a Chinese or Japanese system the popup is in that language.

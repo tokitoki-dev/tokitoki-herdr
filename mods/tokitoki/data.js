@@ -21,7 +21,7 @@
 //     no CLI, or a CLI that says there is no key (exit 3, which it reserves
 //     for exactly that).
 
-import { exec, home, window } from "herdr";
+import { exec, home, updates, window } from "herdr";
 import { SITE, DATA_DIR, AUTO_INSTALL } from "./env.js";
 
 // How often the strip asks again. Same floor as the editor extension's.
@@ -165,23 +165,37 @@ export async function setKey(cmd, key) {
 }
 
 // How this mod names itself in a heartbeat, as the editor plugins do
-// (`--editor` the host, `--plugin` this code).
+// (`--editor` the host, `--plugin` the host and this code with their
+// versions: "Visual Studio Code/1.105.0 tokitoki-vscode/0.4.2"). The CLI
+// files the host's version as the event's provider_version. Asked each time,
+// as Herdr updates itself in place.
 const EDITOR = "herdr";
-const PLUGIN = "tokitoki-herdr/0.0.1";
+const MOD = "tokitoki-herdr/0.0.2";
+function plugin() {
+  const version = updates()?.app?.version;
+  return version ? `Herdr/${version} ${MOD}` : MOD;
+}
 
 // One heartbeat for a terminal's folder. The folder is the entity: a terminal
 // has no file, and the CLI files the folder under the project around it the
 // way it does an editor's file. Fire and forget, like the editor plugins: the
 // CLI queues what it cannot upload, and a heartbeat that fails is one sample
 // of many.
-export function heartbeat(cmd, { folder, category, at }) {
+//
+// A folder on another machine is not on this disk for the CLI to look
+// around, so its project comes already named (project.js): `project`, its
+// `root`, and the `branch` the terminal is on. `--project` is the CLI's flag
+// for a name the source insists on; nothing else carries one.
+export function heartbeat(cmd, { folder, category, at, project = null }) {
   call(cmd, [
     "heartbeat",
     "--entity", folder,
-    "--project-folder", folder,
+    "--project-folder", project?.root ?? folder,
+    ...(project ? ["--project", project.name] : []),
+    ...(project?.branch ? ["--branch", project.branch] : []),
     "--time", (at / 1000).toFixed(3),
     "--editor", EDITOR,
-    "--plugin", PLUGIN,
+    "--plugin", plugin(),
     "--category", category,
   ]).catch(() => {});
 }

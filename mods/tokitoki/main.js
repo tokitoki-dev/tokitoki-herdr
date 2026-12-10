@@ -16,9 +16,10 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, settings, props, openOverlay, closeOverlay, exec, window, shared, setShared, notify } from "herdr";
 import {
   REFRESH_MS, INSTALL_RETRY_MS, PREVIEW, CliError,
-  canInstall, installCli, findCli, projectOf, snapshot, dashboardUrl, setKey, preview,
+  canInstall, installCli, findCli, snapshot, dashboardUrl, setKey, preview,
 } from "./data.js";
-import { localFolder, track } from "./track.js";
+import { whereAt, track } from "./track.js";
+import { projectOf, nameOf } from "./project.js";
 import { place } from "./place.js";
 import { SITE } from "./env.js";
 import { detectLanguage, words } from "./i18n.js";
@@ -99,9 +100,9 @@ export default class Tokitoki extends View {
     this.overlay = Boolean(props()?.overlay);
     this.day = current(shared(LAST)) ?? { state: "loading" };
     this.cmd = null;
-    this.folder = localFolder();
+    this.where = whereAt();
     this.strip = null;
-    this.names = new Map();
+    this.waiting = null;
     this.busy = false;
     this.again = false;
     this.keyed = shared(KEYED);
@@ -184,7 +185,7 @@ export default class Tokitoki extends View {
   }
 
   async load(cx) {
-    this.folder = localFolder();
+    this.where = whereAt();
     this.keyed = shared(KEYED);
     if (PREVIEW) return this.show(preview(PREVIEW));
 
@@ -200,12 +201,20 @@ export default class Tokitoki extends View {
     }
     if (!this.cmd) return this.show(this.withoutCli());
 
-    // The project is named the way the editor plugins name it, by the CLI.
-    // Only a name that was found is remembered, so one failed lookup is retried.
-    let name = this.folder ? this.names.get(this.folder) : null;
-    if (this.folder && !name) {
-      name = await projectOf(this.cmd, this.folder).catch(() => null);
-      if (name) this.names.set(this.folder, name);
+    // The project is named the way the editor plugins name it (project.js),
+    // on this computer or another — but never waited for: a read on another
+    // machine can take seconds or never end, and the figures must not stall
+    // behind it. Until the name comes they go without it; when it comes they
+    // are asked again. A failed lookup is asked again on the next refresh.
+    const where = this.where;
+    const name = where ? nameOf(where) : null;
+    if (where && !name && this.waiting !== where.key) {
+      this.waiting = where.key;
+      cx.spawn(async (cx) => {
+        const found = await projectOf(this.cmd, where).then(() => true, () => false);
+        this.waiting = null;
+        if (found && whereAt()?.key === where.key) this.refresh(cx);
+      });
     }
     try {
       this.show(await snapshot(this.cmd, name));
@@ -418,7 +427,7 @@ export default class Tokitoki extends View {
     const t = theme();
     // Focus moved to a terminal in another project, or a key was just saved:
     // ask again.
-    if (!PREVIEW && (localFolder() !== this.folder || shared(KEYED) !== this.keyed)) this.refresh(cx);
+    if (!PREVIEW && (whereAt()?.key !== this.where?.key || shared(KEYED) !== this.keyed)) this.refresh(cx);
     // A render is how a mod learns that something happened (see track.js).
     if (!PREVIEW && !this.overlay && this.cmd) track(this.cmd);
     return this.overlay ? this.panel(t, this.day) : this.bar(t, this.day);

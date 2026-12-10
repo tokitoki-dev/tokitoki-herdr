@@ -41,14 +41,19 @@ popup for your account's, across every machine.
 
 ## What it records
 
-Time in Herdr's local terminals, as heartbeats (`--editor herdr`) for the
-focused terminal's folder. One goes out when focus, the folder, the running
-program or an agent's turn changes, at most one per folder every two minutes.
-It never reads keystrokes, the screen or commands.
+Time in Herdr's terminals, as heartbeats (`--editor herdr`) for the focused
+terminal's folder. One goes out when focus, the folder, the running program or
+an agent's turn changes, at most one per folder every two minutes. It never
+reads keystrokes, the screen or commands.
+
+Terminals on Herdr's other machines count too. Their project is named by the
+CLI's rules (`.tokitoki`, then the git checkout, then the folder), read from
+that machine's files through Herdr; nothing is run there. `ssh` typed into a
+terminal here is one program in a local folder: it counts as that folder.
 
 ## Develop
 
 ```sh
-make dev      # against a local CLI build and http://localhost:9093
+make dev      # against a local CLI build and http://192.168.1.139:9093
 make check    # load the mod once and report errors
 ```

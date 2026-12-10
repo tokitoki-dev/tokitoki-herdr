@@ -16,33 +16,39 @@
 // open for an hour) is therefore only covered between such changes — the
 // same gap the VS Code extension has for its terminal.
 //
-// Only terminals on this computer count: the CLI that names projects runs
-// here, and a folder on another machine means nothing to it.
+// Terminals on other machines (a space with a `machine`) count the same way:
+// Herdr reports their folder, program and turns like any other. Only their
+// project is found differently, by reading that machine's files (project.js),
+// as the CLI here cannot. `ssh` typed into a terminal here is one program in
+// a local folder: Herdr cannot see past it.
 
-import { focused, spaces, terminals, window } from "herdr";
+import { focused, panes, spaces, terminals, window } from "herdr";
 import { heartbeat } from "./data.js";
+import { projectOf } from "./project.js";
 
 // One heartbeat per folder and category per interval, unless either changes:
 // the VS Code extension's rule (tokitoki-vscode/src/throttler.ts).
 const THROTTLE_MS = 2 * 60 * 1000;
 
-// The folder of the focused terminal, when it is on this computer.
-export function localFolder() {
+// Where the focused terminal is: { machine, cwd, key }, `machine` null for
+// this computer, `key` telling one place from another. Null without a folder.
+export function whereAt() {
   const f = focused();
   if (!f?.cwd) return null;
-  return spaces().find((s) => s.id === f.space)?.machine ? null : f.cwd;
+  const machine = spaces().find((s) => s.id === f.space)?.machine ?? null;
+  return { machine, cwd: f.cwd, key: `${machine ?? ""}\0${f.cwd}` };
 }
 
 // What someone at the focused terminal leaves behind, or null when nobody is
-// at a terminal here (Herdr in the back, a mod pane focused, another machine).
+// at a terminal (Herdr in the back, a mod pane focused).
 function footprint() {
-  const cwd = localFolder();
+  const where = whereAt();
   const address = focused()?.terminal;
-  if (!cwd || !address || !window()?.active) return null;
+  if (!where || !address || !window()?.active) return null;
   const t = terminals().find((x) => x.address === address);
   return {
-    key: [address, cwd, t?.foreground?.pid ?? "", t?.turn ?? 0].join("\0"),
-    cwd,
+    key: [address, where.key, t?.foreground?.pid ?? "", t?.turn ?? 0].join("\0"),
+    where,
     // An agent's terminal is time spent with the agent; anything else is the
     // same coding an editor reports.
     category: t?.status ? "ai coding" : "coding",
@@ -62,8 +68,19 @@ export function track(cmd) {
   if (!moved) return;
 
   const at = Date.now();
-  const key = `${now.category}\0${now.cwd}`;
+  const key = `${now.category}\0${now.where.key}`;
   if (key === sent.key && at - sent.at < THROTTLE_MS) return;
   sent = { key, at };
-  heartbeat(cmd, { folder: now.cwd, category: now.category, at });
+
+  const { machine, cwd } = now.where;
+  const beat = { folder: cwd, category: now.category, at };
+  if (!machine) return heartbeat(cmd, beat);
+  // The branch the terminal is on, as Herdr reads it there, unless a
+  // `.tokitoki` pins one. A lookup that fails (the machine went away) drops
+  // this sample and takes back its place in the throttle, so the next change
+  // there asks again rather than waiting out the interval.
+  const branch = panes().find((p) => p.pane === focused()?.pane)?.branch ?? null;
+  projectOf(cmd, now.where)
+    .then((project) => heartbeat(cmd, { ...beat, project: { ...project, branch: project.branch ?? branch } }))
+    .catch(() => { if (sent.key === key && sent.at === at) sent = { key: "", at: 0 }; });
 }
